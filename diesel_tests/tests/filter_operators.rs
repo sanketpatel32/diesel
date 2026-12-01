@@ -266,6 +266,98 @@ fn filter_by_in() {
     );
 }
 
+// This test reads query results, which requires reading memory
+// allocated by the native sqlite library. Miri cannot track the
+// provenance of that memory when using `-Zmiri-native-lib`.
+#[cfg(not(miri))]
+#[diesel_test_helper::test]
+fn filter_by_row_value_in() {
+    use crate::schema::users::dsl::*;
+
+    let connection = &mut connection_with_3_users();
+    let sean = User::new(1, "Sean");
+    let tess = User::new(2, "Tess");
+    let jim = User::new(3, "Jim");
+
+    let owned_keys = vec![(1, "Sean"), (2, "Jim")];
+    let borrowed_keys: &[(i32, &str)] = &[(3, "Jim"), (3, "Tess")];
+    assert_eq!(
+        vec![sean.clone()],
+        users
+            .filter((id, name).eq_any(owned_keys))
+            .order(id.asc())
+            .load(connection)
+            .unwrap()
+    );
+    assert_eq!(
+        vec![jim.clone()],
+        users
+            .filter((id, name).eq_any(borrowed_keys))
+            .order(id.asc())
+            .load(connection)
+            .unwrap()
+    );
+    assert_eq!(
+        vec![tess.clone(), jim.clone()],
+        users
+            .filter((id, name).ne_all(vec![(1, "Sean"), (2, "Jim")]))
+            .order(id.asc())
+            .load(connection)
+            .unwrap()
+    );
+    assert_eq!(
+        Vec::<User>::new(),
+        users
+            .filter((id, name).eq_any(Vec::<(i32, &str)>::new()))
+            .load(connection)
+            .unwrap()
+    );
+    assert_eq!(
+        vec![sean, tess, jim],
+        users
+            .filter((id, name).ne_all(Vec::<(i32, &str)>::new()))
+            .order(id.asc())
+            .load(connection)
+            .unwrap()
+    );
+}
+
+// This test reads query results, which requires reading memory
+// allocated by the native sqlite library. Miri cannot track the
+// provenance of that memory when using `-Zmiri-native-lib`.
+#[cfg(not(miri))]
+#[diesel_test_helper::test]
+fn filter_by_row_value_in_subselect() {
+    use crate::schema::users::dsl::*;
+
+    let connection = &mut connection_with_3_users();
+    let sean = User::new(1, "Sean");
+    let tess = User::new(2, "Tess");
+    let jim = User::new(3, "Jim");
+
+    let users_alias = alias!(crate::schema::users as users_alias);
+    let keys_but_tess = users_alias
+        .filter(users_alias.field(id).ne(2))
+        .select((users_alias.field(id), users_alias.field(name)));
+
+    assert_eq!(
+        vec![sean, jim],
+        users
+            .filter((id, name).eq_any(keys_but_tess))
+            .order(id.asc())
+            .load(connection)
+            .unwrap()
+    );
+    assert_eq!(
+        vec![tess],
+        users
+            .filter((id, name).ne_all(keys_but_tess))
+            .order(id.asc())
+            .load(connection)
+            .unwrap()
+    );
+}
+
 #[diesel_test_helper::test]
 #[cfg(feature = "postgres")]
 fn filter_by_in_explicit_array() {
