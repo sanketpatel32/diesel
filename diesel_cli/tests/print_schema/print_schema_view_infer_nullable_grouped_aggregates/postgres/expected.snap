@@ -1,0 +1,84 @@
+---
+source: diesel_cli/tests/print_schema.rs
+description: "Test: print_schema_view_infer_nullable_grouped_aggregates"
+---
+// @generated automatically by Diesel CLI.
+
+diesel::table! {
+    child (id) {
+        id -> Int4,
+        parent_id -> Int4,
+        n -> Int4,
+    }
+}
+
+diesel::view! {
+    empty_grouping_set_aggregate {
+        total -> Nullable<Int8>,
+    }
+}
+
+diesel::view! {
+    filtered_aggregate {
+        g -> Int4,
+        total -> Nullable<Int8>,
+    }
+}
+
+diesel::view! {
+    global_aggregate {
+        total -> Nullable<Int8>,
+    }
+}
+
+diesel::view! {
+    grouped_aggregates {
+        g -> Int4,
+        total -> Int8,
+        minimum -> Int4,
+        maximum -> Int4,
+        average -> Numeric,
+    }
+}
+
+diesel::view! {
+    nullable_input_aggregate {
+        g -> Int4,
+        total -> Nullable<Int8>,
+    }
+}
+
+diesel::view! {
+    outer_join_aggregate {
+        g -> Int4,
+        total -> Nullable<Int8>,
+    }
+}
+
+diesel::table! {
+    t (id) {
+        id -> Int4,
+        g -> Int4,
+        n -> Int4,
+        nullable_n -> Nullable<Int4>,
+    }
+}
+
+diesel::view! {
+    windowed_aggregate {
+        g -> Int4,
+        total -> Nullable<Numeric>,
+    }
+}
+
+diesel::allow_tables_to_appear_in_same_query!(
+    child,
+    empty_grouping_set_aggregate,
+    filtered_aggregate,
+    global_aggregate,
+    grouped_aggregates,
+    nullable_input_aggregate,
+    outer_join_aggregate,
+    t,
+    windowed_aggregate,
+);

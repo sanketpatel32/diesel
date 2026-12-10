@@ -650,6 +650,15 @@ fn print_schema_view_infer_nullable_mixed_schema() {
 
 #[test]
 #[cfg(feature = "postgres")]
+fn print_schema_view_infer_nullable_grouped_aggregates() {
+    test_print_schema(
+        "print_schema_view_infer_nullable_grouped_aggregates",
+        vec!["--include-views", "--experimental-infer-nullable-for-views"],
+    )
+}
+
+#[test]
+#[cfg(feature = "postgres")]
 fn print_schema_with_materialized_view() {
     test_print_schema(
         "print_schema_with_materialized_view",
