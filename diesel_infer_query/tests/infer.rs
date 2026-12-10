@@ -265,6 +265,71 @@ pub(crate) fn simple_inner_join() {
 }
 
 #[test]
+pub(crate) fn inner_join_with_one_sided_condition() {
+    check_infer(
+        "CREATE VIEW test AS SELECT users.id, posts.id FROM users INNER JOIN posts ON posts.user_id = 1",
+        [IsNull::NotNullable, IsNull::NotNullable],
+        [
+            ("users", "id", IsNull::NotNullable),
+            ("posts", "id", IsNull::NotNullable),
+            ("posts", "user_id", IsNull::NotNullable),
+        ],
+    );
+
+    check_infer(
+        "CREATE VIEW test AS SELECT users.id, posts.id FROM users JOIN posts ON posts.user_id = 1",
+        [IsNull::NotNullable, IsNull::NotNullable],
+        [
+            ("users", "id", IsNull::NotNullable),
+            ("posts", "id", IsNull::NotNullable),
+            ("posts", "user_id", IsNull::NotNullable),
+        ],
+    );
+}
+
+#[test]
+fn invalid_join_references_are_unchanged() {
+    let err = diesel_infer_query::parse_view_def(
+        "SELECT posts.id FROM users INNER JOIN posts ON posts.user_id = missing.user_id",
+    )
+    .unwrap_err();
+    assert!(matches!(
+        err,
+        diesel_infer_query::Error::InvalidQuerySource { .. }
+    ));
+
+    let err = diesel_infer_query::parse_view_def(
+        "SELECT posts.id FROM users INNER JOIN posts ON posts.user_id = users.id OR missing.user_id = 1",
+    )
+    .unwrap_err();
+    assert!(matches!(
+        err,
+        diesel_infer_query::Error::UnsupportedSql { .. }
+    ));
+}
+
+#[test]
+fn unsupported_join_types_are_unchanged() {
+    let err = diesel_infer_query::parse_view_def(
+        "SELECT posts.id FROM users LEFT JOIN posts ON posts.user_id = 1",
+    )
+    .unwrap_err();
+    assert!(matches!(
+        err,
+        diesel_infer_query::Error::UnsupportedSql { .. }
+    ));
+
+    let err = diesel_infer_query::parse_view_def(
+        "SELECT posts.id FROM users RIGHT JOIN posts ON posts.user_id = users.id",
+    )
+    .unwrap_err();
+    assert!(matches!(
+        err,
+        diesel_infer_query::Error::UnsupportedSql { .. }
+    ));
+}
+
+#[test]
 pub(crate) fn nested_join() {
     check_infer(
         "CREATE VIEW test AS SELECT users.id, posts.id, comments.id FROM users LEFT JOIN posts ON posts.user_id = users.id INNER JOIN comments ON comments.post_id = posts.id",

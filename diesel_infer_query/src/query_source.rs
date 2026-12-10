@@ -246,6 +246,11 @@ impl<'a> QuerySource<'a> {
             }
         };
         let mut join_expr = collector.idents;
+        let references_only_joined_source = join_expr.len() == 1
+            && inner
+                .keys()
+                .flatten()
+                .any(|inner| join_expr.contains(*inner));
         // remove the query source used in the join directly
         // So for `INNER JOIN posts ON posts.user_id = users.id`
         // remove `posts`
@@ -255,7 +260,14 @@ impl<'a> QuerySource<'a> {
         // we should now have only one table left
         // that's the table we are joining to
         let to = if join_expr.len() == 1 {
-            join_expr.into_iter().next().unwrap()
+            Some(join_expr.into_iter().next().unwrap())
+        } else if join_expr.is_empty()
+            && references_only_joined_source
+            && matches!(kind, JoinKind::Inner)
+        {
+            // Inner joins never introduce nullability, so a condition that
+            // only references the joined source does not need a join target.
+            None
         } else {
             // otherwise this is a complicated join
             // we don't support yet
@@ -264,10 +276,7 @@ impl<'a> QuerySource<'a> {
             });
         };
         for (l, mut v) in inner {
-            v.join = Some(Join {
-                to: to.clone(),
-                kind,
-            });
+            v.join = to.clone().map(|to| Join { to, kind });
             out.insert(l, v);
         }
         Ok(())
