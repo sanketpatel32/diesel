@@ -83,7 +83,7 @@ pub enum Expression {
         name: String,
         schema: Option<String>,
         arguments: Vec<Expression>,
-        /// whether this call is an aggregate input grouped by a non-empty `GROUP BY` clause
+        /// whether this call can use non-empty-group aggregate nullability semantics
         in_non_empty_group: bool,
     },
     /// A wild card `*` expression
