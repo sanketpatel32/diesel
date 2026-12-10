@@ -59,6 +59,7 @@ ViewData {
                 arguments: [
                     Unknown,
                 ],
+                in_non_empty_group: true,
             },
         },
         SelectField {
@@ -211,6 +212,7 @@ ViewData {
                                 ),
                             },
                         ],
+                        in_non_empty_group: false,
                     },
                 },
             ],

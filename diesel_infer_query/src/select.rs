@@ -8,7 +8,7 @@ use crate::error::Result;
 use crate::query_source::QuerySource;
 use crate::resolver::{CombinedResolver, SchemaResolver};
 use crate::views::ParseContext;
-use sqlparser::ast::{SelectItem, SelectItemQualifiedWildcardKind};
+use sqlparser::ast::{Expr, GroupByExpr, SelectItem, SelectItemQualifiedWildcardKind};
 use std::collections::HashMap;
 
 #[derive(Debug, PartialEq)]
@@ -83,6 +83,8 @@ pub enum Expression {
         name: String,
         schema: Option<String>,
         arguments: Vec<Expression>,
+        /// whether this call is an aggregate input grouped by a non-empty `GROUP BY` clause
+        in_non_empty_group: bool,
     },
     /// A wild card `*` expression
     Wildcard {
@@ -209,10 +211,25 @@ impl Expression {
                 name,
                 schema,
                 arguments,
+                in_non_empty_group,
             } => {
                 match name.to_lowercase().as_str() {
                     // we consider count as only not nullable function for now
                     "count" if schema.is_none() => Ok(IsNull::NotNullable),
+                    // These aggregates only return `NULL` for empty input groups or if all
+                    // inputs are `NULL`. An ordinary `GROUP BY` clause only produces
+                    // non-empty groups, so a definitely non-`NULL` input cannot produce
+                    // a `NULL` result there.
+                    "sum" | "min" | "max" | "avg" if schema.is_none() && *in_non_empty_group => {
+                        match arguments.as_slice() {
+                            [argument]
+                                if argument.infer_nullability(resolver)? == IsNull::NotNullable =>
+                            {
+                                Ok(IsNull::NotNullable)
+                            }
+                            _ => Ok(IsNull::IsNullable),
+                        }
+                    }
                     // coalesce is not nullable if any argument cannot contain
                     // null values as it returns the first non-null value
                     "coalesce" if schema.is_none() => {
@@ -321,6 +338,42 @@ impl Expression {
     }
 }
 
+fn is_ordinary_group_expression(expression: &Expr) -> bool {
+    match expression {
+        Expr::GroupingSets(_) | Expr::Cube(_) | Expr::Rollup(_) => false,
+        Expr::Tuple(tuple) => !tuple.is_empty(),
+        // The SQLite dialect used for parsing does not understand PostgreSQL's grouping
+        // set syntax and represents these constructs as identifiers or function calls.
+        Expr::Identifier(identifier) if identifier.value.eq_ignore_ascii_case("grouping") => false,
+        Expr::Function(function)
+            if function
+                .name
+                .0
+                .last()
+                .and_then(|part| part.as_ident())
+                .is_some_and(|identifier| {
+                    identifier.value.eq_ignore_ascii_case("grouping")
+                        || identifier.value.eq_ignore_ascii_case("rollup")
+                        || identifier.value.eq_ignore_ascii_case("cube")
+                }) =>
+        {
+            false
+        }
+        _ => true,
+    }
+}
+
+fn has_non_empty_group_by(group_by: &GroupByExpr) -> bool {
+    match group_by {
+        GroupByExpr::Expressions(expressions, modifiers) => {
+            modifiers.is_empty()
+                && !expressions.is_empty()
+                && expressions.iter().all(is_ordinary_group_expression)
+        }
+        GroupByExpr::All(_) => false,
+    }
+}
+
 pub(crate) fn infer_from_select(
     select: &sqlparser::ast::Select,
     outer_lookup: Option<&HashMap<Option<&str>, QuerySource>>,
@@ -343,10 +396,11 @@ pub(crate) fn infer_from_select(
             query_source_lookup.entry(*k).or_insert_with(|| v.clone());
         }
     }
+    let in_non_empty_group = has_non_empty_group_by(&select.group_by);
     select
         .projection
         .iter()
-        .map(|p| infer_projection(p, &query_source_lookup, context))
+        .map(|p| infer_projection(p, &query_source_lookup, context, in_non_empty_group))
         .collect()
 }
 
@@ -393,10 +447,16 @@ pub(crate) fn infer_projection(
     item: &SelectItem,
     query_source_lookup: &HashMap<Option<&str>, QuerySource>,
     context: &mut ParseContext,
+    in_non_empty_group: bool,
 ) -> Result<SelectField> {
     match item {
         SelectItem::UnnamedExpr(expr) => {
-            let kind = crate::expression::infer_expr(expr, query_source_lookup, context)?;
+            let kind = crate::expression::infer_expr(
+                expr,
+                query_source_lookup,
+                context,
+                in_non_empty_group,
+            )?;
             let ident = if let Expression::Field { field_name, .. } = &kind {
                 Some(field_name.clone())
             } else {
@@ -406,7 +466,12 @@ pub(crate) fn infer_projection(
         }
         SelectItem::ExprWithAlias { expr, alias } => Ok(SelectField {
             ident: Some(alias.value.clone()),
-            kind: crate::expression::infer_expr(expr, query_source_lookup, context)?,
+            kind: crate::expression::infer_expr(
+                expr,
+                query_source_lookup,
+                context,
+                in_non_empty_group,
+            )?,
         }),
         SelectItem::QualifiedWildcard(
             SelectItemQualifiedWildcardKind::ObjectName(name),

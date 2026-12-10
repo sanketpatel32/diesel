@@ -141,11 +141,7 @@ impl SchemaField for Field {
 }
 
 #[track_caller]
-fn check_infer<const N: usize>(
-    def: &'static str,
-    expected: [IsNull; N],
-    resolver: impl Into<Resolver>,
-) {
+fn check_infer<const N: usize>(def: &str, expected: [IsNull; N], resolver: impl Into<Resolver>) {
     let mut resolver = resolver.into();
     let res = diesel_infer_query::parse_view_def(def);
 
@@ -306,6 +302,108 @@ fn functions() {
         "CREATE VIEW test AS SELECT count(*), COUNT(id), sum(id) FROM users",
         [IsNull::NotNullable, IsNull::NotNullable, IsNull::IsNullable],
         [("users", "id", IsNull::NotNullable)],
+    );
+}
+
+#[test]
+fn grouped_aggregates_over_non_null_input() {
+    check_infer(
+        "CREATE VIEW test AS SELECT g, sum(n) AS total FROM t GROUP BY g",
+        [IsNull::NotNullable, IsNull::NotNullable],
+        [
+            ("t", "g", IsNull::NotNullable),
+            ("t", "n", IsNull::NotNullable),
+        ],
+    );
+
+    check_infer(
+        "CREATE VIEW test AS SELECT g, sum(n), min(n), max(n), avg(n) FROM t GROUP BY g",
+        [
+            IsNull::NotNullable,
+            IsNull::NotNullable,
+            IsNull::NotNullable,
+            IsNull::NotNullable,
+            IsNull::NotNullable,
+        ],
+        [
+            ("t", "g", IsNull::NotNullable),
+            ("t", "n", IsNull::NotNullable),
+        ],
+    );
+}
+
+#[test]
+fn aggregates_remain_nullable_without_non_empty_groups() {
+    check_infer(
+        "CREATE VIEW test AS SELECT sum(n), min(n), max(n), avg(n) FROM t",
+        [
+            IsNull::IsNullable,
+            IsNull::IsNullable,
+            IsNull::IsNullable,
+            IsNull::IsNullable,
+        ],
+        [("t", "n", IsNull::NotNullable)],
+    );
+}
+
+#[test]
+fn grouped_aggregates_remain_nullable_for_grouping_sets() {
+    for group_by in ["GROUPING SETS ((g), ())", "ROLLUP(g)", "CUBE(g)"] {
+        check_infer(
+            &format!("CREATE VIEW test AS SELECT sum(n) FROM t GROUP BY {group_by}"),
+            [IsNull::IsNullable],
+            [
+                ("t", "g", IsNull::NotNullable),
+                ("t", "n", IsNull::NotNullable),
+            ],
+        );
+    }
+}
+
+#[test]
+fn grouped_aggregates_remain_nullable_for_nullable_input() {
+    check_infer(
+        "CREATE VIEW test AS SELECT g, sum(n) FROM t GROUP BY g",
+        [IsNull::NotNullable, IsNull::IsNullable],
+        [
+            ("t", "g", IsNull::NotNullable),
+            ("t", "n", IsNull::IsNullable),
+        ],
+    );
+}
+
+#[test]
+fn grouped_aggregates_remain_nullable_for_outer_join_input() {
+    check_infer(
+        "CREATE VIEW test AS SELECT t.g, sum(j.n) FROM t LEFT JOIN j ON j.t_id = t.id GROUP BY t.g",
+        [IsNull::NotNullable, IsNull::IsNullable],
+        [
+            ("t", "id", IsNull::NotNullable),
+            ("t", "g", IsNull::NotNullable),
+            ("j", "t_id", IsNull::NotNullable),
+            ("j", "n", IsNull::NotNullable),
+        ],
+    );
+}
+
+#[test]
+fn grouped_aggregates_remain_nullable_with_filter_or_over() {
+    check_infer(
+        "CREATE VIEW test AS SELECT g, sum(n) FILTER (WHERE n > 0) FROM t GROUP BY g",
+        [IsNull::NotNullable, IsNull::IsNullable],
+        [
+            ("t", "g", IsNull::NotNullable),
+            ("t", "n", IsNull::NotNullable),
+        ],
+    );
+
+    check_infer(
+        "CREATE VIEW test AS SELECT g, sum(sum(n)) OVER () FROM t GROUP BY g",
+        [IsNull::NotNullable, IsNull::IsNullable],
+        [
+            ("t", "g", IsNull::NotNullable),
+            ("t", "n", IsNull::NotNullable),
+        ],
     );
 }
 

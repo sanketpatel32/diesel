@@ -41,6 +41,7 @@ ViewData {
                 name: "row_number",
                 schema: None,
                 arguments: [],
+                in_non_empty_group: false,
             },
         },
     ],

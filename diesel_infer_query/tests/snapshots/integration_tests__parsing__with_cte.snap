@@ -43,6 +43,7 @@ ViewData {
                 arguments: [
                     Unknown,
                 ],
+                in_non_empty_group: true,
             },
         },
     ],
