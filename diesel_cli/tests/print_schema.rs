@@ -602,6 +602,15 @@ fn print_schema_view_infer_nullable_simple() {
 }
 
 #[test]
+#[cfg(feature = "postgres")]
+fn print_schema_view_one_sided_inner_join() {
+    test_print_schema(
+        "print_schema_view_one_sided_inner_join",
+        vec!["--include-views", "--experimental-infer-nullable-for-views"],
+    )
+}
+
+#[test]
 #[cfg(feature = "sqlite")]
 fn print_schema_view_infer_nullable_resolution_failure() {
     test_print_schema(

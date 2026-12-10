@@ -1,0 +1,26 @@
+---
+source: diesel_cli/tests/print_schema.rs
+description: "Test: print_schema_view_one_sided_inner_join"
+---
+// @generated automatically by Diesel CLI.
+
+diesel::table! {
+    t (id) {
+        id -> Int4,
+    }
+}
+
+diesel::view! {
+    test {
+        t_id -> Int4,
+        u_id -> Int4,
+    }
+}
+
+diesel::table! {
+    u (id) {
+        id -> Int4,
+    }
+}
+
+diesel::allow_tables_to_appear_in_same_query!(t, test, u,);
